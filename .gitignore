@@ -1,0 +1,17 @@
+# OS/editor noise
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# Local browser/runtime state
+*.log
+
+# Assignment source documents are kept local; publish code only.
+*.docx
+~$*.docx
+
+# Archives generated for submission
+*.zip
+*.rar
+*.7z

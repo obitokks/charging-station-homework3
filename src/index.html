@@ -1,0 +1,390 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>智能充电桩调度计费系统</title>
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <main class="app-shell">
+      <header class="topbar">
+        <div>
+          <p class="eyebrow">软件工程作业 3 · 现场验收版</p>
+          <h1>智能充电桩调度计费系统</h1>
+        </div>
+        <div class="clock-panel">
+          <span>系统时间</span>
+          <strong id="systemClock">--</strong>
+        </div>
+      </header>
+
+      <nav class="tabbar" aria-label="主功能导航">
+        <button class="tab-button active" data-tab="acceptance">验收控制台</button>
+        <button class="tab-button" data-tab="user">用户客户端</button>
+        <button class="tab-button" data-tab="admin">管理员客户端</button>
+        <button class="tab-button" data-tab="report">详单与报表</button>
+        <button class="tab-button" data-tab="extended">扩展调度</button>
+      </nav>
+
+      <section class="status-grid" id="summaryCards"></section>
+
+      <section class="tab-panel active" id="tab-acceptance">
+        <div class="section-grid two-columns">
+          <section class="panel">
+            <div class="panel-heading">
+              <div>
+                <p class="eyebrow">验收参数</p>
+                <h2>可重置站点配置</h2>
+              </div>
+              <button class="ghost-button" id="resetDefaultsBtn">恢复默认</button>
+            </div>
+            <form class="form-grid" id="configForm">
+              <label>
+                快充桩数量
+                <input type="number" min="1" max="8" id="fastPileNum" />
+              </label>
+              <label>
+                慢充桩数量
+                <input type="number" min="1" max="8" id="tricklePileNum" />
+              </label>
+              <label>
+                等候区容量 N
+                <input type="number" min="1" max="50" id="waitingAreaSize" />
+              </label>
+              <label>
+                充电桩队列长度 M
+                <input type="number" min="1" max="8" id="chargingQueueLen" />
+              </label>
+              <label>
+                快充功率
+                <input type="number" min="1" step="1" id="fastPower" />
+              </label>
+              <label>
+                慢充功率
+                <input type="number" min="1" step="1" id="tricklePower" />
+              </label>
+              <label>
+                服务费单价
+                <input type="number" min="0" step="0.1" id="servicePrice" />
+              </label>
+              <label>
+                初始时间
+                <input type="datetime-local" id="initialTime" />
+              </label>
+              <div class="form-actions full-row">
+                <button class="primary-button" type="submit">应用配置并重置</button>
+              </div>
+            </form>
+          </section>
+
+          <section class="panel">
+            <div class="panel-heading">
+              <div>
+                <p class="eyebrow">一键演示</p>
+                <h2>现场验收脚本</h2>
+              </div>
+            </div>
+            <div class="scenario-grid">
+              <button class="scenario-button" data-scenario="normal">普通排队调度</button>
+              <button class="scenario-button" data-scenario="billing">充电完成计费</button>
+              <button class="scenario-button" data-scenario="priorityFault">故障优先级调度</button>
+              <button class="scenario-button" data-scenario="timeOrderFault">故障时间顺序调度</button>
+              <button class="scenario-button" data-scenario="recovery">故障恢复调度</button>
+              <button class="scenario-button" data-scenario="report">运营报表生成</button>
+            </div>
+            <div class="demo-note" id="scenarioResult">请选择一个验收脚本。</div>
+          </section>
+        </div>
+
+        <section class="panel">
+          <div class="panel-heading">
+            <div>
+              <p class="eyebrow">运行日志</p>
+              <h2>系统事件记录</h2>
+            </div>
+            <button class="ghost-button" id="clearLogBtn">清空日志</button>
+          </div>
+          <div class="log-list" id="eventLog"></div>
+        </section>
+      </section>
+
+      <section class="tab-panel" id="tab-user">
+        <div class="section-grid two-columns">
+          <section class="panel">
+            <div class="panel-heading">
+              <div>
+                <p class="eyebrow">用户</p>
+                <h2>注册与选择</h2>
+              </div>
+            </div>
+            <form class="form-grid" id="userForm">
+              <label>
+                用户姓名
+                <input type="text" id="userName" placeholder="例如：龚子晟" />
+              </label>
+              <label>
+                车牌号
+                <input type="text" id="plateNo" placeholder="京A-00001" />
+              </label>
+              <label>
+                电池容量
+                <input type="number" min="1" step="1" id="batteryCapacity" value="60" />
+              </label>
+              <div class="form-actions">
+                <button class="primary-button" type="submit">注册车辆</button>
+              </div>
+            </form>
+            <label class="single-field">
+              当前用户
+              <select id="activeUserSelect"></select>
+            </label>
+          </section>
+
+          <section class="panel">
+            <div class="panel-heading">
+              <div>
+                <p class="eyebrow">充电请求</p>
+                <h2>提交或修改</h2>
+              </div>
+            </div>
+            <form class="form-grid" id="requestForm">
+              <label>
+                充电模式
+                <select id="chargingMode">
+                  <option value="FAST">快充</option>
+                  <option value="TRICKLE">慢充</option>
+                </select>
+              </label>
+              <label>
+                请求充电量
+                <input type="number" min="1" step="1" id="requestedAmount" value="30" />
+              </label>
+              <div class="form-actions">
+                <button class="primary-button" type="submit">提交请求</button>
+              </div>
+            </form>
+            <div class="inline-actions">
+              <button class="ghost-button" id="toggleModeBtn">修改快慢充</button>
+              <button class="ghost-button" id="changeAmountBtn">修改电量</button>
+              <button class="danger-button" id="cancelRequestBtn">取消请求</button>
+              <button class="primary-button" id="endChargingBtn">结束充电</button>
+            </div>
+          </section>
+        </div>
+
+        <section class="panel">
+          <div class="panel-heading">
+            <div>
+              <p class="eyebrow">用户状态</p>
+              <h2>排队号码与详单</h2>
+            </div>
+          </div>
+          <div class="split-content">
+            <div class="info-box" id="activeUserInfo"></div>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>请求编号</th>
+                    <th>排队号</th>
+                    <th>模式</th>
+                    <th>请求电量</th>
+                    <th>状态</th>
+                    <th>前车数量</th>
+                  </tr>
+                </thead>
+                <tbody id="userRequestRows"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+      </section>
+
+      <section class="tab-panel" id="tab-admin">
+        <div class="section-grid two-columns">
+          <section class="panel">
+            <div class="panel-heading">
+              <div>
+                <p class="eyebrow">充电桩</p>
+                <h2>状态与操作</h2>
+              </div>
+              <div class="inline-actions compact">
+                <button class="ghost-button" id="advance15Btn">推进 15 分钟</button>
+                <button class="ghost-button" id="advance60Btn">推进 60 分钟</button>
+              </div>
+            </div>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>编号</th>
+                    <th>类型</th>
+                    <th>状态</th>
+                    <th>累计次数</th>
+                    <th>累计时长</th>
+                    <th>累计电量</th>
+                    <th>操作</th>
+                  </tr>
+                </thead>
+                <tbody id="pileRows"></tbody>
+              </table>
+            </div>
+          </section>
+
+          <section class="panel">
+            <div class="panel-heading">
+              <div>
+                <p class="eyebrow">故障处理</p>
+                <h2>单桩故障调度</h2>
+              </div>
+            </div>
+            <form class="form-grid" id="faultForm">
+              <label>
+                故障充电桩
+                <select id="faultPileSelect"></select>
+              </label>
+              <label>
+                调度策略
+                <select id="faultStrategy">
+                  <option value="PRIORITY">优先级调度</option>
+                  <option value="TIME_ORDER">时间顺序调度</option>
+                </select>
+              </label>
+              <div class="form-actions">
+                <button class="danger-button" type="submit">上报故障</button>
+                <button class="primary-button" type="button" id="recoverPileBtn">恢复充电桩</button>
+              </div>
+            </form>
+            <div class="demo-note" id="faultResult">可在队列中有车时触发故障验收。</div>
+          </section>
+        </div>
+
+        <section class="panel">
+          <div class="panel-heading">
+            <div>
+              <p class="eyebrow">队列</p>
+              <h2>充电桩等候车辆</h2>
+            </div>
+          </div>
+          <div class="queue-grid" id="queueCards"></div>
+        </section>
+      </section>
+
+      <section class="tab-panel" id="tab-report">
+        <div class="section-grid two-columns">
+          <section class="panel">
+            <div class="panel-heading">
+              <div>
+                <p class="eyebrow">详单</p>
+                <h2>充电费用记录</h2>
+              </div>
+            </div>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>详单号</th>
+                    <th>用户</th>
+                    <th>充电桩</th>
+                    <th>电量</th>
+                    <th>时长</th>
+                    <th>充电费</th>
+                    <th>服务费</th>
+                    <th>总费用</th>
+                  </tr>
+                </thead>
+                <tbody id="billRows"></tbody>
+              </table>
+            </div>
+          </section>
+
+          <section class="panel">
+            <div class="panel-heading">
+              <div>
+                <p class="eyebrow">报表</p>
+                <h2>按充电桩聚合</h2>
+              </div>
+              <button class="ghost-button" id="exportReportBtn">导出 CSV</button>
+            </div>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>时间</th>
+                    <th>充电桩</th>
+                    <th>次数</th>
+                    <th>时长</th>
+                    <th>电量</th>
+                    <th>充电费</th>
+                    <th>服务费</th>
+                    <th>总费用</th>
+                  </tr>
+                </thead>
+                <tbody id="reportRows"></tbody>
+              </table>
+            </div>
+          </section>
+        </div>
+      </section>
+
+      <section class="tab-panel" id="tab-extended">
+        <div class="section-grid two-columns">
+          <section class="panel">
+            <div class="panel-heading">
+              <div>
+                <p class="eyebrow">选做加分</p>
+                <h2>单次调度总充电时长最短</h2>
+              </div>
+            </div>
+            <p class="plain-text">当充电区同时出现多个空位时，系统按充电模式枚举候选车辆与可用队列，选择累计完成时长最短的方案。</p>
+            <button class="primary-button" id="singleBatchBtn">执行单次批量最短调度</button>
+            <div class="demo-note" id="singleBatchResult">等待执行。</div>
+          </section>
+
+          <section class="panel">
+            <div class="panel-heading">
+              <div>
+                <p class="eyebrow">选做加分</p>
+                <h2>批量调度总充电时长最短</h2>
+              </div>
+            </div>
+            <p class="plain-text">满批触发时忽略快慢充偏好和到达顺序，将车辆分配到任意充电桩，使整批累计完成时长较小。</p>
+            <button class="primary-button" id="fullBatchBtn">生成并执行满批调度</button>
+            <div class="demo-note" id="fullBatchResult">等待执行。</div>
+          </section>
+        </div>
+        <section class="panel">
+          <div class="panel-heading">
+            <div>
+              <p class="eyebrow">调度记录</p>
+              <h2>策略执行结果</h2>
+            </div>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>时间</th>
+                  <th>策略</th>
+                  <th>车辆</th>
+                  <th>目标充电桩</th>
+                  <th>说明</th>
+                </tr>
+              </thead>
+              <tbody id="dispatchRows"></tbody>
+            </table>
+          </div>
+        </section>
+      </section>
+    </main>
+
+    <template id="emptyRowTemplate">
+      <tr>
+        <td colspan="8" class="empty-cell">暂无数据</td>
+      </tr>
+    </template>
+
+    <script src="./app.js"></script>
+  </body>
+</html>
