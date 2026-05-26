@@ -35,3 +35,15 @@ src/index.html
 - 充电桩故障优先级调度、时间顺序调度、故障恢复调度。
 - 运营报表聚合与 CSV 导出。
 - 选做扩展调度：单次批量最短、满批全局最短。
+
+## 代码结构
+
+`src/app.js` 使用 JavaScript `class` 写法模拟 Java 类结构，便于和作业 2 的 UML 类图对应。主要领域类包括：
+
+- `User`、`ElectricVehicle`
+- `QueueNumber`、`ChargingRequest`
+- `ChargingPile`、`FastChargingPile`、`TrickleChargingPile`
+- `ChargingService`、`ChargingBill`、`PricingRule`
+- `DispatchRecord`、`FaultRecord`、`OperationRecord`
+
+页面刷新后的数据会从浏览器 `localStorage` 重新加载，并恢复为对应的类实例。

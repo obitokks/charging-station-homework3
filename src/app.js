@@ -32,6 +32,311 @@ const PILE_STATUS = {
   FAULT: "FAULT",
 };
 
+// 领域类：命名和职责尽量对齐作业 2 的 UML 类图。
+class User {
+  constructor(id, name, phone) {
+    this.userId = id;
+    this.id = id;
+    this.name = name;
+    this.phone = phone;
+  }
+
+  static from(data) {
+    return Object.assign(new User(data.id || data.userId, data.name, data.phone), data);
+  }
+}
+
+class ElectricVehicle {
+  constructor(id, userId, plateNo, batteryCapacity) {
+    this.vehicleId = id;
+    this.id = id;
+    this.userId = userId;
+    this.plateNo = plateNo;
+    this.batteryCapacity = batteryCapacity;
+  }
+
+  static from(data) {
+    return Object.assign(new ElectricVehicle(data.id || data.vehicleId, data.userId, data.plateNo, data.batteryCapacity), data);
+  }
+}
+
+class QueueNumber {
+  constructor(mode, sequence) {
+    this.type = mode;
+    this.sequence = sequence;
+    this.number = mode === MODE.FAST ? `F${sequence}` : mode === MODE.TRICKLE ? `T${sequence}` : `B${sequence}`;
+    this.status = "VALID";
+  }
+
+  invalidate() {
+    this.status = "INVALID";
+  }
+
+  toString() {
+    return this.number;
+  }
+}
+
+class ChargingRequest {
+  constructor({ id, userId, vehicleId, mode, requestedAmount, queueNumber, createdAt }) {
+    this.requestId = id;
+    this.id = id;
+    this.userId = userId;
+    this.vehicleId = vehicleId;
+    this.mode = mode;
+    this.requestedAmount = requestedAmount;
+    this.status = REQUEST_STATUS.WAITING_AREA;
+    this.queueNumber = queueNumber;
+    this.createdAt = createdAt;
+    this.assignedPileId = null;
+    this.currentServiceId = null;
+  }
+
+  static from(data) {
+    return Object.assign(
+      new ChargingRequest({
+        id: data.id || data.requestId,
+        userId: data.userId,
+        vehicleId: data.vehicleId,
+        mode: data.mode,
+        requestedAmount: data.requestedAmount,
+        queueNumber: data.queueNumber,
+        createdAt: data.createdAt,
+      }),
+      data,
+    );
+  }
+
+  changeMode(newMode, queueNumber) {
+    this.mode = newMode;
+    this.queueNumber = queueNumber;
+    this.status = REQUEST_STATUS.WAITING_AREA;
+    this.assignedPileId = null;
+    this.currentServiceId = null;
+  }
+
+  changeAmount(newAmount) {
+    this.requestedAmount = newAmount;
+  }
+
+  assignToPile(pileId) {
+    this.assignedPileId = pileId;
+    this.status = REQUEST_STATUS.PILE_QUEUE;
+    this.currentServiceId = null;
+  }
+
+  startCharging(serviceId) {
+    this.status = REQUEST_STATUS.CHARGING;
+    this.currentServiceId = serviceId;
+  }
+
+  finish(status) {
+    this.status = status;
+    this.currentServiceId = null;
+  }
+
+  cancel() {
+    this.status = REQUEST_STATUS.CANCELLED;
+    this.assignedPileId = null;
+    this.currentServiceId = null;
+  }
+}
+
+class ChargingPile {
+  constructor(id, type, power) {
+    this.pileId = id;
+    this.id = id;
+    this.type = type;
+    this.power = power;
+    this.status = PILE_STATUS.RUNNING;
+    this.queue = [];
+    this.totalTimes = 0;
+    this.totalDuration = 0;
+    this.totalAmount = 0;
+  }
+
+  static from(data) {
+    const pile = data.type === MODE.FAST ? new FastChargingPile(data.id || data.pileId, data.power) : new TrickleChargingPile(data.id || data.pileId, data.power);
+    return Object.assign(pile, data);
+  }
+
+  start() {
+    this.status = PILE_STATUS.RUNNING;
+  }
+
+  stop() {
+    this.status = PILE_STATUS.STOPPED;
+  }
+
+  markFault() {
+    this.status = PILE_STATUS.FAULT;
+  }
+
+  recover() {
+    this.status = PILE_STATUS.RUNNING;
+  }
+
+  enqueue(requestId) {
+    this.queue.push(requestId);
+  }
+
+  removeRequest(requestId) {
+    const index = this.queue.indexOf(requestId);
+    if (index >= 0) this.queue.splice(index, 1);
+  }
+
+  addStatistics(duration, amount) {
+    this.totalTimes += 1;
+    this.totalDuration += duration;
+    this.totalAmount += amount;
+  }
+}
+
+class FastChargingPile extends ChargingPile {
+  constructor(id, power) {
+    super(id, MODE.FAST, power);
+  }
+}
+
+class TrickleChargingPile extends ChargingPile {
+  constructor(id, power) {
+    super(id, MODE.TRICKLE, power);
+  }
+}
+
+class ChargingService {
+  constructor(id, request, pileId, startAt) {
+    this.serviceId = id;
+    this.id = id;
+    this.requestId = request.id;
+    this.userId = request.userId;
+    this.pileId = pileId;
+    this.startAt = startAt;
+    this.endAt = null;
+    this.actualAmount = 0;
+    this.duration = 0;
+    this.status = "CHARGING";
+  }
+
+  static from(data) {
+    return Object.assign(Object.create(ChargingService.prototype), data);
+  }
+
+  finish(endAt, actualAmount, duration, status) {
+    this.endAt = endAt;
+    this.actualAmount = actualAmount;
+    this.duration = duration;
+    this.status = status;
+  }
+}
+
+class ChargingBill {
+  constructor({ id, createdAt, request, service, pileId, chargingAmount, duration, chargingFee, serviceFee, reason }) {
+    this.billId = id;
+    this.id = id;
+    this.createdAt = createdAt;
+    this.userId = request.userId;
+    this.vehicleId = request.vehicleId;
+    this.requestId = request.id;
+    this.serviceId = service.id;
+    this.pileId = pileId;
+    this.chargingAmount = chargingAmount;
+    this.duration = duration;
+    this.startAt = service.startAt;
+    this.endAt = service.endAt;
+    this.chargingFee = chargingFee;
+    this.serviceFee = serviceFee;
+    this.totalFee = chargingFee + serviceFee;
+    this.reason = reason;
+  }
+
+  static from(data) {
+    return Object.assign(Object.create(ChargingBill.prototype), data);
+  }
+}
+
+class DispatchRecord {
+  constructor(id, time, strategy, request, pileId, note) {
+    this.recordId = id;
+    this.id = id;
+    this.time = time;
+    this.strategy = strategy;
+    this.requestId = request?.id;
+    this.queueNumber = request?.queueNumber || "--";
+    this.pileId = pileId;
+    this.note = note;
+  }
+
+  static from(data) {
+    return Object.assign(Object.create(DispatchRecord.prototype), data);
+  }
+}
+
+class FaultRecord {
+  constructor(id, pileId, strategy, faultTime) {
+    this.faultId = id;
+    this.id = id;
+    this.pileId = pileId;
+    this.strategy = strategy;
+    this.faultTime = faultTime;
+    this.recoverTime = null;
+    this.status = "OPEN";
+  }
+
+  static from(data) {
+    return Object.assign(Object.create(FaultRecord.prototype), data);
+  }
+
+  recover(time) {
+    this.status = "RECOVERED";
+    this.recoverTime = time;
+  }
+}
+
+class OperationRecord {
+  constructor(type, pileId, time) {
+    this.operationType = type;
+    this.type = type;
+    this.pileId = pileId;
+    this.time = time;
+  }
+
+  static from(data) {
+    return Object.assign(Object.create(OperationRecord.prototype), data);
+  }
+}
+
+class EventLogEntry {
+  constructor(time, message) {
+    this.time = time;
+    this.message = message;
+  }
+
+  static from(data) {
+    return Object.assign(new EventLogEntry(data.time, data.message), data);
+  }
+}
+
+class PricingRule {
+  constructor(servicePrice) {
+    this.servicePrice = servicePrice;
+    this.peakPrice = 1.0;
+    this.flatPrice = 0.7;
+    this.valleyPrice = 0.4;
+  }
+
+  unitPriceAt(date) {
+    const hour = date.getHours() + date.getMinutes() / 60;
+    if ((hour >= 10 && hour < 15) || (hour >= 18 && hour < 21)) return this.peakPrice;
+    if ((hour >= 7 && hour < 10) || (hour >= 15 && hour < 18) || (hour >= 21 && hour < 23)) return this.flatPrice;
+    return this.valleyPrice;
+  }
+
+  calcServiceFee(amount) {
+    return amount * this.servicePrice;
+  }
+}
+
 let state = loadState() || createState(DEFAULT_CONFIG);
 
 function createState(configInput) {
@@ -78,16 +383,7 @@ function createState(configInput) {
 }
 
 function createPile(id, type, power) {
-  return {
-    id,
-    type,
-    power,
-    status: PILE_STATUS.RUNNING,
-    queue: [],
-    totalTimes: 0,
-    totalDuration: 0,
-    totalAmount: 0,
-  };
+  return type === MODE.FAST ? new FastChargingPile(id, power) : new TrickleChargingPile(id, power);
 }
 
 function normalizeConfig(input) {
@@ -135,15 +431,16 @@ function repairState(loaded) {
     [MODE.TRICKLE]: loaded.waiting?.[MODE.TRICKLE] || [],
     [MODE.ANY]: loaded.waiting?.[MODE.ANY] || [],
   };
-  loaded.users = loaded.users || [];
-  loaded.vehicles = loaded.vehicles || [];
-  loaded.requests = loaded.requests || [];
-  loaded.services = loaded.services || [];
-  loaded.bills = loaded.bills || [];
-  loaded.dispatchRecords = loaded.dispatchRecords || [];
-  loaded.faultRecords = loaded.faultRecords || [];
-  loaded.operationRecords = loaded.operationRecords || [];
-  loaded.logs = loaded.logs || [];
+  loaded.users = (loaded.users || []).map(User.from);
+  loaded.vehicles = (loaded.vehicles || []).map(ElectricVehicle.from);
+  loaded.requests = (loaded.requests || []).map(ChargingRequest.from);
+  loaded.services = (loaded.services || []).map(ChargingService.from);
+  loaded.bills = (loaded.bills || []).map(ChargingBill.from);
+  loaded.piles = (loaded.piles || []).map(ChargingPile.from);
+  loaded.dispatchRecords = (loaded.dispatchRecords || []).map(DispatchRecord.from);
+  loaded.faultRecords = (loaded.faultRecords || []).map(FaultRecord.from);
+  loaded.operationRecords = (loaded.operationRecords || []).map(OperationRecord.from);
+  loaded.logs = (loaded.logs || []).map(EventLogEntry.from);
   loaded.callingPaused = Boolean(loaded.callingPaused);
   loaded.activeUserId = loaded.activeUserId || loaded.users[0]?.id || null;
   return loaded;
@@ -238,14 +535,14 @@ function badgeClass(status) {
 function queueNumberFor(mode) {
   if (mode === MODE.FAST) {
     state.counters.queueFast += 1;
-    return `F${state.counters.queueFast}`;
+    return new QueueNumber(mode, state.counters.queueFast).toString();
   }
   if (mode === MODE.TRICKLE) {
     state.counters.queueTrickle += 1;
-    return `T${state.counters.queueTrickle}`;
+    return new QueueNumber(mode, state.counters.queueTrickle).toString();
   }
   state.counters.queueBatch += 1;
-  return `B${state.counters.queueBatch}`;
+  return new QueueNumber(mode, state.counters.queueBatch).toString();
 }
 
 function queueOrder(queueNumber) {
@@ -254,41 +551,21 @@ function queueOrder(queueNumber) {
 }
 
 function logEvent(message) {
-  state.logs.unshift({
-    time: state.config.clock,
-    message,
-  });
+  state.logs.unshift(new EventLogEntry(state.config.clock, message));
   state.logs = state.logs.slice(0, 120);
 }
 
 function recordDispatch(strategy, requestId, pileId, note) {
   const request = findRequest(requestId);
-  state.dispatchRecords.unshift({
-    id: nextId("D", "dispatch"),
-    time: state.config.clock,
-    strategy,
-    requestId,
-    queueNumber: request?.queueNumber || "--",
-    pileId,
-    note,
-  });
+  state.dispatchRecords.unshift(new DispatchRecord(nextId("D", "dispatch"), state.config.clock, strategy, request, pileId, note));
   state.dispatchRecords = state.dispatchRecords.slice(0, 100);
 }
 
 function registerUser(name, plateNo, batteryCapacity) {
   const userName = String(name || "").trim() || `用户${state.counters.user + 1}`;
   const plate = String(plateNo || "").trim() || `TEST-${state.counters.vehicle + 1}`;
-  const user = {
-    id: nextId("U", "user"),
-    name: userName,
-    phone: `1380000${String(state.counters.user).padStart(4, "0")}`,
-  };
-  const vehicle = {
-    id: nextId("V", "vehicle"),
-    userId: user.id,
-    plateNo: plate,
-    batteryCapacity: clampNumber(batteryCapacity, 1, 300),
-  };
+  const user = new User(nextId("U", "user"), userName, `1380000${String(state.counters.user).padStart(4, "0")}`);
+  const vehicle = new ElectricVehicle(nextId("V", "vehicle"), user.id, plate, clampNumber(batteryCapacity, 1, 300));
   state.users.push(user);
   state.vehicles.push(vehicle);
   state.activeUserId = user.id;
@@ -303,18 +580,15 @@ function submitChargingRequest(userId, mode, requestedAmount) {
   if (![MODE.FAST, MODE.TRICKLE].includes(mode)) return fail("充电模式不合法。");
   if (waitingAreaCount() >= state.config.waitingAreaSize) return fail(`等候区已满，容量 N=${state.config.waitingAreaSize}。`);
   const amount = clampNumber(requestedAmount, 1, vehicle.batteryCapacity);
-  const request = {
+  const request = new ChargingRequest({
     id: nextId("R", "request"),
     userId,
     vehicleId: vehicle.id,
     mode,
     requestedAmount: amount,
-    status: REQUEST_STATUS.WAITING_AREA,
     queueNumber: queueNumberFor(mode),
     createdAt: state.config.clock,
-    assignedPileId: null,
-    currentServiceId: null,
-  };
+  });
   state.requests.push(request);
   state.waiting[mode].push(request.id);
   logEvent(`${user.name} 提交${modeLabel(mode)}请求 ${request.queueNumber}，请求电量 ${amount} 度。`);
@@ -440,10 +714,8 @@ function assignToPile(requestId, pile, strategy, note) {
   }
   removeFromWaiting(requestId);
   removeFromPileQueues(requestId);
-  request.assignedPileId = pile.id;
-  request.status = REQUEST_STATUS.PILE_QUEUE;
-  request.currentServiceId = null;
-  pile.queue.push(requestId);
+  request.assignToPile(pile.id);
+  pile.enqueue(requestId);
   recordDispatch(strategy, requestId, pile.id, note);
   logEvent(`${request.queueNumber} 调度至 ${pile.id}，策略：${strategy}。`);
   startHeadIfPossible(pile);
@@ -454,20 +726,9 @@ function startHeadIfPossible(pile) {
   if (!pile || pile.status !== PILE_STATUS.RUNNING || !pile.queue.length) return;
   const request = findRequest(pile.queue[0]);
   if (!request || request.status !== REQUEST_STATUS.PILE_QUEUE) return;
-  const service = {
-    id: nextId("S", "service"),
-    requestId: request.id,
-    userId: request.userId,
-    pileId: pile.id,
-    startAt: state.config.clock,
-    endAt: null,
-    actualAmount: 0,
-    duration: 0,
-    status: "CHARGING",
-  };
+  const service = new ChargingService(nextId("S", "service"), request, pile.id, state.config.clock);
   state.services.push(service);
-  request.status = REQUEST_STATUS.CHARGING;
-  request.currentServiceId = service.id;
+  request.startCharging(service.id);
   logEvent(`${request.queueNumber} 在 ${pile.id} 开始充电。`);
 }
 
@@ -490,38 +751,27 @@ function finishChargingRequest(request, finalStatus, reason, options = {}) {
   const endDate = nowDate();
   const actualAmount = actualAmountForService(service, endDate);
   const duration = hoursBetween(service.startAt, endDate);
-  service.endAt = state.config.clock;
-  service.actualAmount = actualAmount;
-  service.duration = duration;
-  service.status = finalStatus === REQUEST_STATUS.FINISHED ? "FINISHED" : "INTERRUPTED";
+  service.finish(state.config.clock, actualAmount, duration, finalStatus === REQUEST_STATUS.FINISHED ? "FINISHED" : "INTERRUPTED");
 
   const fees = calculateFees(service.startAt, service.endAt, pile.power, actualAmount);
-  const bill = {
+  const serviceFee = new PricingRule(state.config.servicePrice).calcServiceFee(actualAmount);
+  const bill = new ChargingBill({
     id: nextId("BILL", "bill"),
     createdAt: state.config.clock,
-    userId: request.userId,
-    vehicleId: request.vehicleId,
-    requestId: request.id,
-    serviceId: service.id,
+    request,
+    service,
     pileId: pile.id,
     chargingAmount: actualAmount,
     duration,
-    startAt: service.startAt,
-    endAt: service.endAt,
     chargingFee: fees.chargingFee,
-    serviceFee: actualAmount * state.config.servicePrice,
-    totalFee: fees.chargingFee + actualAmount * state.config.servicePrice,
+    serviceFee,
     reason,
-  };
+  });
   state.bills.push(bill);
-  pile.totalTimes += 1;
-  pile.totalDuration += duration;
-  pile.totalAmount += actualAmount;
+  pile.addStatistics(duration, actualAmount);
 
-  request.status = finalStatus;
-  request.currentServiceId = null;
-  const index = pile.queue.indexOf(request.id);
-  if (index >= 0) pile.queue.splice(index, 1);
+  request.finish(finalStatus);
+  pile.removeRequest(request.id);
   logEvent(`${request.queueNumber} 结束充电，实际 ${actualAmount.toFixed(2)} 度，生成详单 ${bill.id}。`);
 
   startHeadIfPossible(pile);
@@ -535,6 +785,7 @@ function finishChargingRequest(request, finalStatus, reason, options = {}) {
 function calculateFees(startAt, endAt, power, actualAmount) {
   const start = new Date(startAt);
   const end = new Date(endAt);
+  const pricingRule = new PricingRule(state.config.servicePrice);
   if (actualAmount <= 0 || end <= start) {
     return { chargingFee: 0 };
   }
@@ -545,7 +796,7 @@ function calculateFees(startAt, endAt, power, actualAmount) {
     const next = new Date(Math.min(end.getTime(), cursor.getTime() + 60 * 1000));
     const amount = power * hoursBetween(cursor, next);
     produced += amount;
-    fee += amount * priceAt(cursor);
+    fee += amount * pricingRule.unitPriceAt(cursor);
     cursor = next;
   }
   const scale = produced > 0 ? actualAmount / produced : 1;
@@ -553,10 +804,7 @@ function calculateFees(startAt, endAt, power, actualAmount) {
 }
 
 function priceAt(date) {
-  const hour = date.getHours() + date.getMinutes() / 60;
-  if ((hour >= 10 && hour < 15) || (hour >= 18 && hour < 21)) return 1.0;
-  if ((hour >= 7 && hour < 10) || (hour >= 15 && hour < 18) || (hour >= 21 && hour < 23)) return 0.7;
-  return 0.4;
+  return new PricingRule(state.config.servicePrice).unitPriceAt(date);
 }
 
 function advanceTime(minutes) {
@@ -587,8 +835,7 @@ function changeActiveRequestMode(userId) {
   const oldMode = request.mode;
   const newMode = oldMode === MODE.FAST ? MODE.TRICKLE : MODE.FAST;
   removeFromWaiting(request.id);
-  request.mode = newMode;
-  request.queueNumber = queueNumberFor(newMode);
+  request.changeMode(newMode, queueNumberFor(newMode));
   state.waiting[newMode].push(request.id);
   logEvent(`${request.id} 从${modeLabel(oldMode)}改为${modeLabel(newMode)}，新排队号 ${request.queueNumber}。`);
   dispatchWaiting();
@@ -599,7 +846,7 @@ function changeActiveRequestAmount(userId, amount) {
   const request = latestUserRequest(userId, [REQUEST_STATUS.WAITING_AREA, REQUEST_STATUS.PILE_QUEUE, REQUEST_STATUS.CHARGING]);
   if (!request) return fail("当前用户没有可修改的请求。");
   if (request.status !== REQUEST_STATUS.WAITING_AREA) return fail("车辆已进入充电区，不能修改请求电量。");
-  request.requestedAmount = clampNumber(amount, 1, 500);
+  request.changeAmount(clampNumber(amount, 1, 500));
   logEvent(`${request.queueNumber} 修改请求电量为 ${request.requestedAmount} 度。`);
   dispatchWaiting();
   return ok(request);
@@ -610,14 +857,13 @@ function cancelActiveRequest(userId) {
   if (!request) return fail("当前用户没有可取消的请求。");
   if (request.status === REQUEST_STATUS.CHARGING) {
     const result = finishChargingRequest(request, REQUEST_STATUS.CANCELLED, "用户取消充电");
-    request.status = REQUEST_STATUS.CANCELLED;
+    request.cancel();
     logEvent(`${request.queueNumber} 已取消，若已产生电量则保留详单。`);
     return result;
   }
   removeFromWaiting(request.id);
   removeFromPileQueues(request.id);
-  request.status = REQUEST_STATUS.CANCELLED;
-  request.assignedPileId = null;
+  request.cancel();
   logEvent(`${request.queueNumber} 已取消并释放排队位置。`);
   dispatchWaiting();
   return ok(request);
@@ -632,7 +878,7 @@ function endActiveCharging(userId) {
 function startPile(pileId) {
   const pile = findPile(pileId);
   if (!pile) return fail("充电桩不存在。");
-  pile.status = PILE_STATUS.RUNNING;
+  pile.start();
   logOperation("启动充电桩", pileId);
   startHeadIfPossible(pile);
   processPausedFaultQueues();
@@ -644,17 +890,13 @@ function stopPile(pileId) {
   const pile = findPile(pileId);
   if (!pile) return fail("充电桩不存在。");
   if (pile.queue.length > 0) return fail("充电桩队列中仍有车辆，不能直接关闭。");
-  pile.status = PILE_STATUS.STOPPED;
+  pile.stop();
   logOperation("关闭充电桩", pileId);
   return ok(pile);
 }
 
 function logOperation(type, pileId) {
-  state.operationRecords.unshift({
-    type,
-    pileId,
-    time: state.config.clock,
-  });
+  state.operationRecords.unshift(new OperationRecord(type, pileId, state.config.clock));
   logEvent(`管理员${type} ${pileId}。`);
 }
 
@@ -662,16 +904,9 @@ function reportPileFault(pileId, strategy) {
   const pile = findPile(pileId);
   if (!pile) return fail("充电桩不存在。");
   if (pile.status === PILE_STATUS.FAULT) return fail("该充电桩已处于故障状态。");
-  pile.status = PILE_STATUS.FAULT;
+  pile.markFault();
   state.callingPaused = true;
-  const fault = {
-    id: nextId("FAULT", "fault"),
-    pileId,
-    strategy,
-    faultTime: state.config.clock,
-    recoverTime: null,
-    status: "OPEN",
-  };
+  const fault = new FaultRecord(nextId("FAULT", "fault"), pileId, strategy, state.config.clock);
   state.faultRecords.unshift(fault);
   logEvent(`${pileId} 上报故障，暂停等候区叫号，策略：${strategyLabel(strategy)}。`);
 
@@ -708,8 +943,7 @@ function redistributePriority(faultPile) {
     if (!target) {
       faultPile.queue.push(requestId);
       if (request) {
-        request.assignedPileId = faultPile.id;
-        request.status = REQUEST_STATUS.PILE_QUEUE;
+        request.assignToPile(faultPile.id);
       }
     } else {
       assignToPile(requestId, target, "故障优先级调度", `来自故障队列 ${faultPile.id}`);
@@ -735,8 +969,7 @@ function redistributeByTimeOrder(faultPile) {
       const target = selectBestPile(request, eligiblePiles(faultPile.type));
       if (!target) {
         faultPile.queue.push(request.id);
-        request.assignedPileId = faultPile.id;
-        request.status = REQUEST_STATUS.PILE_QUEUE;
+        request.assignToPile(faultPile.id);
       } else {
         assignToPile(request.id, target, "故障时间顺序调度", `按排队号 ${request.queueNumber} 重排`);
       }
@@ -757,11 +990,10 @@ function processPausedFaultQueues() {
 function recoverPile(pileId) {
   const pile = findPile(pileId);
   if (!pile) return fail("充电桩不存在。");
-  pile.status = PILE_STATUS.RUNNING;
+  pile.recover();
   const fault = state.faultRecords.find((item) => item.pileId === pileId && item.status === "OPEN");
   if (fault) {
-    fault.status = "RECOVERED";
-    fault.recoverTime = state.config.clock;
+    fault.recover(state.config.clock);
   }
   logOperation("恢复充电桩", pileId);
   redistributeOnRecovery(pile.type);
@@ -964,18 +1196,15 @@ function runFullBatchDemo() {
   rows.forEach(([name, plate, capacity, amount]) => {
     const user = registerUser(name, plate, capacity);
     const vehicle = state.vehicles.find((item) => item.userId === user.id);
-    const request = {
+    const request = new ChargingRequest({
       id: nextId("R", "request"),
       userId: user.id,
       vehicleId: vehicle.id,
       mode: MODE.ANY,
       requestedAmount: amount,
-      status: REQUEST_STATUS.WAITING_AREA,
       queueNumber: queueNumberFor(MODE.ANY),
       createdAt: state.config.clock,
-      assignedPileId: null,
-      currentServiceId: null,
-    };
+    });
     state.requests.push(request);
     state.waiting[MODE.ANY].push(request.id);
   });
